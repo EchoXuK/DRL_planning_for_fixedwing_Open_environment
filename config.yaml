@@ -1,0 +1,97 @@
+# ==============================================================================
+# Neuro-Spline Transformer 统一配置文件
+# ==============================================================================
+# 所有模块共享此配置，确保训练与推理的一致性
+# ==============================================================================
+
+# 归一化尺度参数
+scales:
+  pos_scale: 110000.0 # 位置尺度 (m) - 覆盖 110km 飞行任务
+  vel_scale: 500.0 # 速度尺度 (m/s)
+  acc_scale: 70.0 # 加速度尺度 (m/s^2)
+  time_scale: 600.0 # 时间尺度 (s)
+
+# 模型架构参数
+model:
+  num_points: 40 # B样条控制点数量
+  input_dim: 18 # 输入状态维度 [ps, vs, as, pg, vg, ag]
+  d_model: 256 # Transformer 隐藏层维度
+  nhead: 8 # 注意力头数
+  num_decoder_layers: 4 # Decoder 层数
+  dim_feedforward: 1024 # FFN 维度
+  dropout: 0.5 # Dropout 率
+
+# 训练参数
+training:
+  batch_size: 2048
+  lr: 0.0004 # 学习率
+  epochs: 300
+  weight_decay: 0.01 # AdamW 权重衰减
+  grad_clip: 1.0 # 梯度裁剪阈值
+
+# 物理约束参数
+physics:
+  v_max: 500.0 # 最大速度 (m/s)
+  v_min: 175.0 # 最小速度 (m/s) - 防失速
+  a_max: 70.0 # 最大切向加速度 (m/s^2)
+  a_lat_max: 40 # 最大侧向加速度 (m/s^2)
+
+# 数据路径
+# data:
+#   data_file: "F:\\yjs_pro\\1\\DL\\DL_Planning\\data_generate\\data\\data.txt"  # "data/data.txt"
+#   label_dir: "F:\\yjs_pro\\1\\DL\\DL_Planning\\data_generate\\data\\label"     # "data/label"
+#   checkpoint_dir: "checkpoints\\1_14"
+data:
+  data_file: "data/data.txt"
+  label_dir: "data/label"
+  checkpoint_dir: "checkpoints\\1_14"
+# 课程学习配置 (Curriculum Learning)
+# 支持两种策略：update_curriculum (已验证) 和 CurriculumGatedLoss (实验性)
+curriculum:
+  # === 策略选择 ===
+  strategy: "update_curriculum" # 可选: "update_curriculum" | "gated_loss" | "none"
+  # - update_curriculum: 已验证可收敛的函数式课程学习 (DL_planning_1_1 成功经验)
+  # - gated_loss: 实验性的端到端门控损失函数
+  # - none: 不使用课程学习，使用固定权重
+
+  # === 阶段边界配置 (两种策略共享) ===
+  phase1_end: 0.2 # 阶段1结束点 (强监督几何锚定)
+  phase2_end: 0.6 # 阶段2结束点 (弱监督动力学注入)
+  # Phase 3: [phase2_end, 1.0] (自监督物理精修)
+
+  # === update_curriculum 专用参数 ===
+  # Phase 1: 几何锚定与时间校准 (基于 DL_planning_1_1 验证参数)
+  phase1:
+    w_expert_pos: 2.5 # 强监督几何
+    w_expert_time: 5.0 # 超强时间监督
+    w_vel: 1.0e-6 # 物理疫苗
+    w_acc: 1.0e-6
+    w_lat: 0.0
+    w_smooth: 0.0
+    w_time_reg: 0.0
+
+  # Phase 2: 动力学线性注入 (目标值，线性插值)
+  phase2_target:
+    w_expert_pos: 0.5
+    w_expert_time: 1.0
+    w_vel: 1.0
+    w_acc: 1.0
+    w_lat: 0.5
+    w_smooth: 0.1
+
+  # Phase 3: 物理精修与平滑优化
+  phase3:
+    w_expert_pos: 0.1
+    w_expert_time: 0.1
+    w_vel: 2.0
+    w_acc: 2.0
+    w_lat: 1.0
+    w_smooth: 0.5
+    w_time_reg: 0.05
+
+  # === CurriculumGatedLoss 专用参数 ===
+  gated:
+    transition_k: 30 # Sigmoid 过渡陡峭度
+    use_uncertainty_within_phase: false # Dynamics 组内不确定性加权
+    # 权重基准值 (硬编码在 CurriculumGatedLoss 中)
+    # w_geo_base: 3.0, w_dyn_min: 1e-5, w_dyn_max: 1.5, w_smooth_max: 0.8
